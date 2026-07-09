@@ -1,0 +1,6 @@
+{
+  "name": "Rhetorica",
+  "description": "A Duolingo-inspired debate training app to learn, practice, and master various debate formats and techniques through gamified lessons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,81 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  /* Brand colors restored to earlier Purple theme */
+  --color-primary: #A855F7;
+  --color-primary-dark: #9333EA;
+  --color-primary-light: #F3E8FF;
+  --color-secondary: #F97316;
+  --color-secondary-dark: #EA580C;
+  --color-secondary-light: #FFEDD5;
+  --color-tertiary: #22C55E;
+  --color-tertiary-dark: #16A34A;
+  --color-neutral-dark: #1F2937;
+  --color-neutral-light: #4B5563;
+  --color-border-gray: #E5E7EB;
+  --color-bg-gray: #EEF2F6;
+  
+  --color-red-brand: #EF4444;
+  --color-red-brand-dark: #B91C1C;
+  --color-purple-brand: #A855F7;
+  --color-purple-brand-dark: #9333EA;
+}
+
+@layer utilities {
+  /* Safe area padding for mobile bottom bar notches */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  
+  /* Restored 3D effects mapped to Purple and Orange */
+  .shadow-3d-purple {
+    box-shadow: 0 4px 0 0 #9333EA;
+  }
+  .shadow-3d-orange {
+    box-shadow: 0 4px 0 0 #EA580C;
+  }
+  .shadow-3d-green {
+    box-shadow: 0 4px 0 0 #16A34A;
+  }
+  .shadow-3d-blue {
+    box-shadow: 0 4px 0 0 #1D4ED8;
+  }
+  .shadow-3d-gray {
+    box-shadow: 0 4px 0 0 #D1D5DB;
+  }
+  .shadow-3d-white {
+    box-shadow: 0 4px 0 0 #E5E7EB;
+  }
+}
+
+/* Base styling tweaks */
+body {
+  font-family: var(--font-sans);
+  background-color: #EEF2F6;
+  color: #1F2937;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Keyframe Animations for Gamified Orator UI */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-shake {
+  animation: shake 0.3s ease-in-out;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
