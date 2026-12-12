@@ -1,8 +1,20 @@
 node_modules/
 build/
 dist/
+server/generated/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
+
+.vercel
+
+# Unity generated state (keep Assets, Packages, and ProjectSettings)
+unity/**/[Ll]ibrary/
+unity/**/[Tt]emp/
+unity/**/[Oo]bj/
+unity/**/[Bb]uild/
+unity/**/[Bb]uilds/
+unity/**/[Ll]ogs/
+unity/**/[Uu]serSettings/

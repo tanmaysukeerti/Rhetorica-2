@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { UserProfile, DebateFormat, SkillLevel } from '../types';
-import { auth, getUserProfile, saveUserProfile } from '../lib/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { storePendingSignupUsername } from '../lib/profile';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, updateProfile } from 'firebase/auth';
 import Mascot from './Mascot';
-import { Mail, Lock, User, Sparkles, LogIn, ArrowRight, Chrome } from 'lucide-react';
+import { Mail, Lock, User, Sparkles, LogIn, ArrowRight, Chrome, FlaskConical } from 'lucide-react';
 
 interface AuthScreenProps {
-  onAuthSuccess: (user: UserProfile, isNewUser: boolean) => void;
+  developerAccessAvailable?: boolean;
+  onDeveloperSignIn?: () => void;
 }
 
-export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
+export default function AuthScreen({ developerAccessAvailable = false, onDeveloperSignIn }: AuthScreenProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -64,66 +65,19 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       setMascotExpression('thinking');
       setMascotSpeech(isLogin ? "Verifying credentials with the tournament rules..." : "Setting up your orator workspace...");
       
-      let userProfile: UserProfile;
-      let isNewUser = false;
-
       if (isLogin) {
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const uid = userCredential.user.uid;
-        const existingProfile = await getUserProfile(uid);
-
-        if (existingProfile) {
-          userProfile = existingProfile;
-        } else {
-          // Fallback if auth exists but no profile doc exists in firestore
-          userProfile = {
-            username: email.split('@')[0],
-            email: email,
-            stats: {
-              xp: 120,
-              streak: 3,
-              lastActive: new Date().toISOString(),
-              completedLessons: [],
-              unlockedModules: ['policy_mod1', 'pf_mod1', 'ld_mod1', 'bp_mod1', 'ws_mod1'],
-              hearts: 5,
-              level: 'beginner',
-              format: 'policy',
-              foxOutfit: 'classic',
-            }
-          };
-          await saveUserProfile(uid, userProfile);
-        }
+        await signInWithEmailAndPassword(auth, email, password);
       } else {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        const uid = userCredential.user.uid;
-        isNewUser = true;
-
-        userProfile = {
-          username: username,
-          email: email,
-          stats: {
-            xp: 0,
-            streak: 0,
-            lastActive: new Date().toISOString(),
-            completedLessons: [],
-            unlockedModules: ['policy_mod1', 'pf_mod1', 'ld_mod1', 'bp_mod1', 'ws_mod1'],
-            hearts: 5,
-            level: 'beginner',
-            format: 'policy',
-            foxOutfit: 'classic',
-          }
-        };
-        await saveUserProfile(uid, userProfile);
+        storePendingSignupUsername(username);
+        const credential = await createUserWithEmailAndPassword(auth, email, password);
+        await updateProfile(credential.user, { displayName: username.trim() });
       }
 
       setMascotExpression('happy');
       setMascotSpeech(isLogin ? "Boom! Rebuttal ready. Logging you in!" : "Welcome to the team! Let's build your profile.");
 
-      setTimeout(() => {
-        onAuthSuccess(userProfile, isNewUser);
-      }, 1000);
-
     } catch (err: any) {
+      if (!isLogin) storePendingSignupUsername('');
       console.error(err);
       setMascotExpression('sad');
       
@@ -143,6 +97,9 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       } else if (err.code === 'auth/operation-not-allowed') {
         friendlyError = "Email/Password sign-in is not enabled in the Firebase Console. Please enable it in your Auth settings, or sign in instantly using Google Sign-In below!";
         setMascotSpeech("Our arena's email gate is locked! Ask the tournament admin to enable it, or use Google Sign-In!");
+      } else if (err.code === 'auth/unauthorized-domain') {
+        friendlyError = "This site address is not approved for Firebase sign-in yet. Use the testing sandbox for now.";
+        setMascotSpeech("This arena address is still waiting for its Firebase pass. The testing sandbox is open!");
       }
 
       setError(friendlyError);
@@ -156,37 +113,10 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       setMascotSpeech("Connecting with your Google Account...");
 
       const provider = new GoogleAuthProvider();
-      const userCredential = await signInWithPopup(auth, provider);
-      const firebaseUser = userCredential.user;
-      const uid = firebaseUser.uid;
-
-      let userProfile = await getUserProfile(uid);
-
-      if (!userProfile) {
-        userProfile = {
-          username: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Orator',
-          email: firebaseUser.email || '',
-          stats: {
-            xp: 0,
-            streak: 0,
-            lastActive: new Date().toISOString(),
-            completedLessons: [],
-            unlockedModules: ['policy_mod1', 'pf_mod1', 'ld_mod1', 'bp_mod1', 'ws_mod1'],
-            hearts: 5,
-            level: 'beginner',
-            format: 'policy',
-            foxOutfit: 'classic',
-          }
-        };
-        await saveUserProfile(uid, userProfile);
-      }
+      await signInWithPopup(auth, provider);
 
       setMascotExpression('happy');
       setMascotSpeech("Boom! Google account authenticated successfully!");
-
-      setTimeout(() => {
-        onAuthSuccess(userProfile, true);
-      }, 1000);
 
     } catch (err: any) {
       console.error(err);
@@ -195,6 +125,9 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       if (err.code === 'auth/popup-closed-by-user') {
         friendlyError = "The sign-in popup was closed before completing.";
         setMascotSpeech("Ah, the Google podium window was closed before signing in! Let's retry.");
+      } else if (err.code === 'auth/unauthorized-domain') {
+        friendlyError = "Google sign-in is not approved for this site address yet. Use the testing sandbox for now.";
+        setMascotSpeech("This arena address is still waiting for its Firebase pass. The testing sandbox is open!");
       }
       setError(friendlyError);
     }
@@ -203,21 +136,16 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
   return (
     <div className="min-h-screen bg-[#EEF2F6] flex flex-col items-center justify-center p-4 md:p-6" id="auth_container">
       {/* Title Header */}
-      <div className="text-center mb-8" id="auth_header">
-        <h1 className="text-4xl md:text-5xl font-black text-[#A855F7] tracking-tight flex items-center justify-center gap-2">
-          <span>Rhetorica</span>
-          <span className="text-[10px] bg-[#F97316] text-white px-3 py-1 rounded-full font-black uppercase tracking-widest self-center shadow-sm">
-            Debate
-          </span>
-        </h1>
-        <p className="text-gray-500 font-bold mt-2 max-w-sm mx-auto">
+      <div className="text-center mb-5 md:mb-8 flex flex-col items-center" id="auth_header">
+        <img src="/logo-horizontal.png" alt="Rhetorica: Think, Speak, Persuade, Lead" className="w-full max-w-md object-contain" />
+        <p className="text-gray-500 font-bold mt-3 max-w-sm mx-auto">
           Learn, practice, and master speech and refutation in a gamified arena.
         </p>
       </div>
 
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-6 items-center" id="auth_layout">
         {/* Mascot Column (Tablet/Desktop show, hides on small screens but keep accessible) */}
-        <div className="col-span-12 md:col-span-5 flex flex-col items-center text-center p-4" id="auth_mascot_column">
+        <div className="col-span-12 md:col-span-5 hidden md:flex flex-col items-center text-center p-4" id="auth_mascot_column">
           <Mascot
             expression={mascotExpression}
             outfit="classic"
@@ -396,39 +324,23 @@ export default function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
                 Continue with Google
               </button>
 
-              {/* Temporary Admin Sign In */}
-              <button
-                id="btn_admin_bypass"
-                type="button"
-                onClick={() => {
-                  const mockAdmin = {
-                    username: 'RhetoricaAdmin',
-                    email: 'rhetorica@gmail.com',
-                    stats: {
-                      xp: 9999,
-                      streak: 365,
-                      lastActive: new Date().toISOString(),
-                      completedLessons: [],
-                      unlockedModules: [
-                        'policy_mod1', 'policy_mod2', 'policy_mod3',
-                        'pf_mod1', 'pf_mod2', 'pf_mod3',
-                        'ld_mod1', 'ld_mod2', 'ld_mod3',
-                        'bp_mod1', 'bp_mod2', 'bp_mod3',
-                        'ws_mod1', 'ws_mod2', 'ws_mod3'
-                      ],
-                      hearts: 9999,
-                      level: 'beginner' as const,
-                      format: 'policy' as const,
-                      foxOutfit: 'classic' as const,
-                    }
-                  };
-                  onAuthSuccess(mockAdmin, false);
-                }}
-                className="w-full mt-3 py-4 bg-[#F3E8FF] border-2 border-[#D8B4FE] border-b-4 hover:border-[#C084FC] font-black text-xs md:text-sm uppercase tracking-widest rounded-2xl text-[#9333EA] transition-all cursor-pointer flex items-center justify-center gap-2 transform active:scale-95 shadow-sm active:translate-y-[2px]"
-              >
-                <LogIn size={16} />
-                Admin / Developer Sign In
-              </button>
+              {developerAccessAvailable && onDeveloperSignIn && (
+                <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/70 p-3" id="developer_access_panel">
+                  <button
+                    id="btn_developer_signin"
+                    type="button"
+                    onClick={onDeveloperSignIn}
+                    className="w-full py-3.5 bg-[#1F2937] text-white font-black text-xs md:text-sm uppercase tracking-widest rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 hover:bg-[#111827] focus:outline-none focus:ring-4 focus:ring-violet-200 active:scale-[0.98]"
+                  >
+                    <FlaskConical size={16} className="text-violet-300" />
+                    Test Login
+                  </button>
+                  <p className="mt-2 text-center text-[10px] font-bold leading-relaxed text-violet-700">
+                    Preview only · progress stays in this browser · no admin access
+                  </p>
+                </div>
+              )}
+
             </form>
 
             <div className="text-center mt-6 text-[11px] text-gray-400 font-semibold" id="auth_legal_footer">

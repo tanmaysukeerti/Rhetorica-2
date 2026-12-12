@@ -1,6 +1,7 @@
 import { DebateFormat, SkillLevel, DebateFormatCourse, LessonModule } from '../types';
 import { COURSES } from './courses';
 import { POLICY_BEGINNER_MODULES } from './policyBeginner';
+import { POLICY_INTERMEDIATE_MODULES } from './policyIntermediate';
 
 export interface ModuleInfo {
   title: string;
@@ -232,8 +233,8 @@ export const DYNAMIC_MODULE_DETAILS: Record<DebateFormat, Record<SkillLevel, Mod
 
 export const DYNAMIC_COURSE_DESCRIPTIONS: Record<DebateFormat, Record<SkillLevel, string>> = {
   policy: {
-    beginner: 'Start your journey in Policy Debate. Master the core stock issues and basic plan structures to form a rock-solid foundation.',
-    intermediate: 'Level up your Policy game. Learn to analyze complex disadvantages (DAs), run competitive counterplans, and debate topicality standards.',
+    beginner: 'Learn U.S. high-school Policy (CX) Debate from the round map to a complete mini-round: arguments, the 1AC, evidence, flowing, cross-examination, negative strategy, and final rebuttals.',
+    intermediate: 'Turn fundamentals into round strategy: organize every speech, extend complete disadvantages, test counterplans, debate topicality, compare evidence, and collapse to a ballot-ready endgame.',
     advanced: 'Excel at elite-level Policy. Formulate advanced kritik (K) critiques, debate complex fiat theory, and master alternative action frameworks.'
   },
   public_forum: {
@@ -271,6 +272,13 @@ export function getCourseForFormatAndLevel(format: DebateFormat, level: SkillLev
       modules: POLICY_BEGINNER_MODULES
     };
   }
+
+  if (format === 'policy' && level === 'intermediate') {
+    return {
+      ...baseCourse,
+      modules: POLICY_INTERMEDIATE_MODULES
+    };
+  }
   
   // Create copies of base modules with titles & descriptions adjusted according to the level
   const customModules = baseCourse.modules.map((mod, index) => {
@@ -280,6 +288,12 @@ export function getCourseForFormatAndLevel(format: DebateFormat, level: SkillLev
     };
     return {
       ...mod,
+      // Beginner keeps the original curriculum IDs for existing progress.
+      // Higher levels receive distinct IDs so switching difficulty never
+      // inherits completion from a different course.
+      id: level === 'beginner'
+        ? mod.id
+        : `${mod.id.replace(/_mod\d+$/, '')}_${level === 'intermediate' ? 'int' : 'adv'}_mod${index + 1}`,
       title: details.title,
       description: details.description
     };

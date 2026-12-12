@@ -1,8 +1,87 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validStats(stats) {
+      return stats.keys().hasOnly([
+          'xp', 'streak', 'lastActive', 'completedLessons', 'unlockedModules',
+          'hearts', 'level', 'format', 'foxOutfit', 'streakFreezes',
+          'reviewQueue', 'rhetoric', 'learnedWords', 'lastWordDate',
+          'onboardingCompleted', 'graduatedTracks', 'moduleMastery'
+        ])
+        && stats.keys().hasAll([
+          'xp', 'streak', 'lastActive', 'completedLessons', 'unlockedModules',
+          'hearts', 'level', 'format', 'foxOutfit', 'streakFreezes',
+          'reviewQueue', 'rhetoric', 'learnedWords', 'lastWordDate',
+          'onboardingCompleted', 'graduatedTracks', 'moduleMastery'
+        ])
+        && stats.xp is int && stats.xp >= 0 && stats.xp <= 10000000
+        && stats.streak is int && stats.streak >= 0 && stats.streak <= 100000
+        && stats.hearts is int && stats.hearts >= 1 && stats.hearts <= 5
+        && stats.streakFreezes is int && stats.streakFreezes >= 0 && stats.streakFreezes <= 2
+        && stats.rhetoric is int && stats.rhetoric >= 0 && stats.rhetoric <= 10000000
+        && stats.lastActive is string
+        && stats.lastWordDate is string
+        && stats.level in ['beginner', 'intermediate', 'advanced']
+        && stats.format in ['policy', 'public_forum', 'lincoln_douglas', 'british_parliamentary', 'world_schools']
+        && stats.foxOutfit in ['classic', 'professor', 'super_debater', 'gold', 'casual']
+        && stats.onboardingCompleted is bool
+        && stats.completedLessons is list && stats.completedLessons.size() <= 500
+        && stats.unlockedModules is list && stats.unlockedModules.size() <= 500
+        && stats.reviewQueue is list && stats.reviewQueue.size() <= 500
+        && stats.learnedWords is list && stats.learnedWords.size() <= 500
+        && stats.graduatedTracks is list && stats.graduatedTracks.size() <= 50
+        && stats.moduleMastery is map && stats.moduleMastery.size() <= 500;
+    }
+
+    function validProfile(data) {
+      return data.keys().hasOnly(['username', 'email', 'stats'])
+        && data.keys().hasAll(['username', 'email', 'stats'])
+        && data.username is string && data.username.size() > 0 && data.username.size() <= 40
+        && data.email is string
+        && request.auth.token.email != null
+        && data.email == request.auth.token.email
+        && validStats(data.stats);
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validProfile(request.resource.data);
+    }
+    // Learning scores, entitlements, and history are written only by the authenticated
+    // server using its service identity. Browser profile writes cannot grant access.
+    match /learning/{userId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /learningAccess/{userId} {
+      allow read, write: if false;
+    }
+    match /learningUsage/{userId} {
+      allow read, write: if false;
+    }
+    match /rhetoricaLabs/{userId} {
+      allow read, write: if false;
+    }
+    match /rhetoricaLabsUsage/{userId} {
+      allow read, write: if false;
+    }
+    // Public-safe mirror of {username, xp, streak, foxOutfit} used by the
+    // leaderboard. `list` is open to any signed-in user (needed to query top
+    // scores); per-doc get/write is still restricted to its own owner.
+    match /leaderboard/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'xp', 'streak', 'rhetoric', 'foxOutfit'])
+        && request.resource.data.uid == userId
+        && request.resource.data.username == get(/databases/$(database)/documents/users/$(userId)).data.username
+        && request.resource.data.xp == get(/databases/$(database)/documents/users/$(userId)).data.stats.xp
+        && request.resource.data.streak == get(/databases/$(database)/documents/users/$(userId)).data.stats.streak
+        && request.resource.data.rhetoric == get(/databases/$(database)/documents/users/$(userId)).data.stats.rhetoric
+        && request.resource.data.foxOutfit == get(/databases/$(database)/documents/users/$(userId)).data.stats.foxOutfit;
+      allow list: if request.auth != null;
     }
   }
 }

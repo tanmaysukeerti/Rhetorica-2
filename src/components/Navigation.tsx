@@ -3,24 +3,26 @@ import { motion } from 'motion/react';
 import { ActiveTab, UserProfile } from '../types';
 import { DEBATE_FORMATS } from '../data/courses';
 import { useDebate } from '../contexts/DebateContext';
-import { Home, BookOpen, Trophy, User, LogOut, Flame, Sparkles, Heart } from 'lucide-react';
+import { Home, BookOpen, Trophy, User, LogOut, Flame, Sparkles, Heart, Target, Clock3, CheckCircle, FlaskConical } from 'lucide-react';
 
 interface NavigationProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   user: UserProfile;
   onLogout: () => void;
+  learning?: { track: string; budget: number; demonstrated: number; practiceDays: number };
 }
 
-export default function Navigation({ activeTab, setActiveTab, user, onLogout }: NavigationProps) {
+export default function Navigation({ activeTab, setActiveTab, user, onLogout, learning }: NavigationProps) {
   const { selectedDebateTrack, selectedSkillLevel } = useDebate();
   const currentFormat = DEBATE_FORMATS.find(f => f.id === selectedDebateTrack) || DEBATE_FORMATS[0];
 
   const navItems = [
     { id: 'home' as ActiveTab, label: 'Home Map', icon: Home },
     { id: 'lessons' as ActiveTab, label: 'Practice', icon: BookOpen },
-    { id: 'leaderboard' as ActiveTab, label: 'Leaderboard', icon: Trophy },
-    { id: 'profile' as ActiveTab, label: 'Profile', icon: User },
+    { id: 'leaderboard' as ActiveTab, label: learning ? 'My Plan' : 'Leaderboard', icon: learning ? Target : Trophy },
+    { id: 'profile' as ActiveTab, label: learning ? 'Progress' : 'Profile', icon: User },
+    { id: 'labs' as ActiveTab, label: 'Labs', icon: FlaskConical },
   ];
 
   // Helper to format level
@@ -37,25 +39,21 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
       >
         <div className="space-y-8">
           {/* Logo in custom Professional Polish purple */}
-          <div className="flex items-center gap-3" id="sidebar_logo">
-            <div className="w-10 h-10 bg-[#A855F7] rounded-xl flex items-center justify-center shadow-[0_4px_0_0_#9333EA]">
-              <svg viewBox="0 0 24 24" className="w-7 h-7 text-white" fill="currentColor">
-                <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71L12 2z" />
-              </svg>
-            </div>
+          <div className="flex items-center gap-2.5" id="sidebar_logo">
+            <img src="/logo-icon.png" alt="Rhetorica" className="w-11 h-11 object-contain" />
             <h1 className="text-2xl font-black tracking-tight text-[#A855F7]">RHETORICA</h1>
           </div>
 
           {/* User Format / Status card with 3D bottom border */}
           <div className="bg-white rounded-2xl p-4 border-2 border-[#E5E7EB] border-b-4" id="sidebar_status_card">
             <span className="text-[10px] font-extrabold uppercase tracking-widest text-gray-400">Current Focus</span>
-            <h4 className="font-extrabold text-[#1F2937] text-sm mt-0.5">{currentFormat.name}</h4>
+            <h4 className="font-extrabold text-[#1F2937] text-sm mt-0.5">{learning?.track ?? currentFormat.name}</h4>
             <div className="flex items-center gap-2 mt-2">
               <span className="text-[10px] bg-[#F3E8FF] text-[#A855F7] border border-[#D8B4FE] font-black px-2.5 py-0.5 rounded-full uppercase">
-                {selectedSkillLevel}
+                {learning ? 'Personal plan' : selectedSkillLevel}
               </span>
               <span className="text-xs text-[#4B5563] font-bold flex items-center gap-1">
-                <Flame size={13} className="text-[#F97316] fill-[#F97316]" /> {user.stats.streak}d streak
+                <Flame size={13} className="text-[#F97316] fill-[#F97316]" /> {learning ? `${learning.practiceDays} practice days` : `${user.stats.streak}d streak`}
               </span>
             </div>
           </div>
@@ -70,6 +68,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
                   key={item.id}
                   id={`sidebar_btn_${item.id}`}
                   onClick={() => setActiveTab(item.id)}
+                  aria-current={IsActive ? 'page' : undefined}
                   className={`w-full flex items-center gap-4 px-4 py-3 rounded-xl font-bold uppercase text-xs tracking-wider transition-all cursor-pointer border-2 ${
                     IsActive
                       ? 'bg-[#F3E8FF] text-[#A855F7] border-[#D8B4FE]'
@@ -88,6 +87,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
         <div className="space-y-4" id="sidebar_footer_actions">
           {/* Daily Goal container with shadow-3d-orange */}
           <div className="bg-[#F97316] rounded-2xl p-4 text-white shadow-[0_4px_0_0_#EA580C]">
+            {learning ? <><p className="font-extrabold text-[10px] uppercase mb-1 tracking-wider opacity-90">Your daily commitment</p><p className="text-2xl font-black">{learning.budget} minutes</p><p className="text-[10px] font-bold mt-1">Practice at your pace. Progress through evidence.</p></> : <>
             <p className="font-extrabold text-[10px] uppercase mb-1 tracking-wider opacity-90">Daily Goal (XP)</p>
             <div className="w-full bg-white/30 h-2.5 rounded-full mb-2 overflow-hidden">
               <div 
@@ -98,6 +98,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
             <p className="text-[10px] font-black italic text-center uppercase tracking-wide">
               STREAK: {user.stats.streak} {user.stats.streak === 1 ? 'DAY' : 'DAYS'} ({user.stats.xp} XP)
             </p>
+            </>}
           </div>
 
           <button
@@ -119,9 +120,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
         <div className="flex items-center gap-4">
           {/* Logo */}
           <div className="flex items-center gap-2">
-            <div className="h-9 w-9 bg-[#A855F7] rounded-lg flex items-center justify-center shadow-[0_2px_0_0_#9333EA]">
-              <span className="text-white font-black text-base">R</span>
-            </div>
+            <img src="/logo-icon.png" alt="Rhetorica" className="h-10 w-10 object-contain" />
             <span className="font-black text-[#A855F7] text-lg tracking-tight">RHETORICA</span>
           </div>
 
@@ -129,8 +128,8 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
           <div className="h-4 w-px bg-gray-200" />
 
           {/* Quick Active Module */}
-          <span className="text-[10px] font-black uppercase text-gray-500 bg-[#F3E8FF] px-2.5 py-1 rounded-full border border-[#D8B4FE] text-[#A855F7]">
-            {currentFormat.shortName} • {selectedSkillLevel}
+          <span className="hidden min-[960px]:inline text-[10px] font-black uppercase text-gray-500 bg-[#F3E8FF] px-2.5 py-1 rounded-full border border-[#D8B4FE] text-[#A855F7]">
+            {learning ? `${learning.track} • ${learning.budget} min/day` : `${currentFormat.shortName} • ${selectedSkillLevel}`}
           </span>
         </div>
 
@@ -144,6 +143,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
                 key={item.id}
                 id={`tablet_btn_${item.id}`}
                 onClick={() => setActiveTab(item.id)}
+                aria-current={IsActive ? 'page' : undefined}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold uppercase tracking-wider text-[10px] transition-all cursor-pointer border ${
                   IsActive
                     ? 'bg-[#F3E8FF] text-[#A855F7] border-[#D8B4FE]'
@@ -160,6 +160,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
 
           {/* Stats quick widgets */}
           <div className="flex items-center gap-3 text-xs font-black">
+            {learning ? <><span className="flex items-center gap-1 text-[#F97316]"><Clock3 size={14} />{learning.budget}m</span><span className="flex items-center gap-1 text-[#A855F7]"><CheckCircle size={14} />{learning.demonstrated}</span></> : <>
             <span className="flex items-center gap-0.5 text-[#F97316]">
               <Flame size={14} className="fill-[#F97316]" /> {user.stats.streak}
             </span>
@@ -169,12 +170,14 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
             <span className="flex items-center gap-0.5 text-[#EF4444]">
               <Heart size={14} className="fill-[#EF4444]" /> {user.stats.hearts}
             </span>
+            </>}
           </div>
 
           <button
             id="tablet_btn_logout"
             onClick={onLogout}
             title="Sign Out"
+            aria-label="Sign Out"
             className="p-2 text-gray-400 hover:text-[#EF4444] hover:bg-rose-50 rounded-xl ml-2 cursor-pointer"
           >
             <LogOut size={16} />
@@ -195,6 +198,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
               key={item.id}
               id={`mobile_btn_${item.id}`}
               onClick={() => setActiveTab(item.id)}
+              aria-current={IsActive ? 'page' : undefined}
               className="flex flex-col items-center justify-center w-16 h-14 relative cursor-pointer"
             >
               {/* Highlight background curve on active */}
@@ -216,7 +220,7 @@ export default function Navigation({ activeTab, setActiveTab, user, onLogout }: 
                   IsActive ? 'text-[#A855F7]' : 'text-gray-400'
                 }`}
               >
-                {item.id.charAt(0).toUpperCase() + item.id.slice(1)}
+                {learning ? item.label : item.id.charAt(0).toUpperCase() + item.id.slice(1)}
               </span>
             </button>
           );

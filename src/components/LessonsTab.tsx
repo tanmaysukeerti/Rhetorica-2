@@ -1,9 +1,10 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { UserProfile, LessonModule } from '../types';
-import { getCourseForFormatAndLevel } from '../data/dynamicCourses';
+import { DAILY_CHALLENGE_DRILL, REBUTTAL_BUILDER_DRILL, FALLACY_FINDER_DRILL, RULES_TRIVIA_DRILL } from '../data/practiceDrills';
+import { getDueEntries } from '../lib/reviewQueue';
 import { useDebate } from '../contexts/DebateContext';
-import { ShieldAlert, BookOpen, UserCheck, Flame, Play, HelpCircle, Trophy, Sparkles } from 'lucide-react';
+import { ShieldAlert, BookOpen, UserCheck, Flame, Play, HelpCircle, Trophy, Sparkles, Brain } from 'lucide-react';
 
 interface LessonsTabProps {
   user: UserProfile;
@@ -11,47 +12,56 @@ interface LessonsTabProps {
 }
 
 export default function LessonsTab({ user, onStartLesson }: LessonsTabProps) {
-  const { selectedDebateTrack, selectedSkillLevel } = useDebate();
-  // Find modules or construct mock auxiliary training modules based on user course
-  const currentCourse = getCourseForFormatAndLevel(selectedDebateTrack, selectedSkillLevel);
-  
+  const { selectedSkillLevel } = useDebate();
+
   const practiceModules = [
     {
       id: 'practice_rebuttal',
-      title: 'Argument & Rebuttal Builder',
-      description: 'Practice structural refutation. Connect claims, warrants, and real-world impacts into a perfect counter-argument.',
+      title: REBUTTAL_BUILDER_DRILL.title,
+      description: REBUTTAL_BUILDER_DRILL.description,
       icon: UserCheck,
       color: '#A855F7', // Purple
-      targetModuleIndex: 0, // Maps to first module
+      module: REBUTTAL_BUILDER_DRILL,
       timeEstimate: '3 mins',
-      xpReward: '40 XP'
+      xpReward: `${REBUTTAL_BUILDER_DRILL.xpReward} XP`
     },
     {
       id: 'practice_fallacies',
-      title: 'Logical Fallacy Finder',
-      description: 'Train your analytical ear to detect common rhetorical traps like strawman, ad hominem, and slippery slopes.',
+      title: FALLACY_FINDER_DRILL.title,
+      description: FALLACY_FINDER_DRILL.description,
       icon: ShieldAlert,
       color: '#F97316', // Orange
-      targetModuleIndex: 1, // Maps to second module (often contains fallacy/refutation)
+      module: FALLACY_FINDER_DRILL,
       timeEstimate: '4 mins',
-      xpReward: '50 XP'
+      xpReward: `${FALLACY_FINDER_DRILL.xpReward} XP`
     },
     {
       id: 'practice_trivia',
-      title: 'Debate Rules & Formats Trivia',
-      description: 'Master the procedural guidelines. Study speech times, Point of Information regulations, and ballot scoring criteria.',
+      title: RULES_TRIVIA_DRILL.title,
+      description: RULES_TRIVIA_DRILL.description,
       icon: HelpCircle,
       color: '#22C55E', // Green
-      targetModuleIndex: 2, // Maps to third module (often rules/T)
+      module: RULES_TRIVIA_DRILL,
       timeEstimate: '2 mins',
-      xpReward: '30 XP'
+      xpReward: `${RULES_TRIVIA_DRILL.xpReward} XP`
     }
   ];
 
-  const handleLaunchPractice = (moduleIndex: number) => {
-    // Safely get module from current course map
-    const targetModule = currentCourse.modules[moduleIndex] || currentCourse.modules[0];
-    onStartLesson(targetModule);
+  const dueReviewEntries = getDueEntries(user.stats.reviewQueue, new Date());
+
+  const handleLaunchReview = () => {
+    if (dueReviewEntries.length === 0) return;
+    const reviewModule: LessonModule = {
+      id: 'review_session',
+      title: 'Spaced Review',
+      description: 'Questions from completed lessons, resurfaced at the right time for review.',
+      xpReward: 25,
+      questions: dueReviewEntries.map(entry => entry.question),
+      questionSourceModuleIds: dueReviewEntries.map(entry => entry.moduleId),
+      isUnlocked: true,
+      isCompleted: false,
+    };
+    onStartLesson(reviewModule);
   };
 
   return (
@@ -84,7 +94,6 @@ export default function LessonsTab({ user, onStartLesson }: LessonsTabProps) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6" id="practice_drills_grid">
         {practiceModules.map((drill) => {
           const Icon = drill.icon;
-          const targetModule = currentCourse.modules[drill.targetModuleIndex] || currentCourse.modules[0];
           const isUnlocked = true; // FORCE UNLOCK
 
           return (
@@ -139,20 +148,77 @@ export default function LessonsTab({ user, onStartLesson }: LessonsTabProps) {
                 {isUnlocked ? (
                   <button
                     id={`btn_drill_launch_${drill.id}`}
-                    onClick={() => handleLaunchPractice(drill.targetModuleIndex)}
+                    onClick={() => onStartLesson(drill.module)}
                     className="w-full py-3.5 bg-white hover:bg-[#A855F7] text-[#1F2937] hover:text-white rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-1.5 transition-all cursor-pointer border-2 border-[#E5E7EB] border-b-4 hover:border-[#9333EA] active:translate-y-[2px] active:border-b-2"
                   >
                     Start Drill <Play size={10} className="fill-current" />
                   </button>
                 ) : (
                   <div className="w-full py-3.5 bg-gray-100 text-gray-400 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-1.5 border-2 border-gray-200 cursor-not-allowed">
-                    Locked (Mod {drill.targetModuleIndex + 1})
+                    Locked
                   </div>
                 )}
               </div>
             </motion.div>
           );
         })}
+
+        {/* Spaced Review drill: resurfaces previously-missed questions */}
+        <motion.div
+          whileHover={dueReviewEntries.length > 0 ? { y: -3 } : {}}
+          className={`bg-white rounded-3xl border-2 border-[#E5E7EB] border-b-4 p-6 flex flex-col justify-between relative overflow-hidden ${
+            dueReviewEntries.length === 0 ? 'opacity-70 bg-gray-50/50' : ''
+          }`}
+          id="practice_card_spaced_review"
+        >
+          <div className="absolute -right-8 -top-8 h-20 w-20 rounded-full opacity-10" style={{ backgroundColor: '#0EA5E9' }} />
+
+          <div className="space-y-4">
+            <div
+              className="h-12 w-12 rounded-2xl flex items-center justify-center border-2 border-b-4"
+              style={{ backgroundColor: '#0EA5E915', borderColor: '#0EA5E930', color: '#0EA5E9' }}
+            >
+              <Brain size={24} />
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="font-black text-base md:text-lg uppercase tracking-wide text-[#1F2937] leading-snug flex items-center gap-2">
+                Spaced Review
+                {dueReviewEntries.length > 0 && (
+                  <span className="bg-[#0EA5E9] text-white text-[10px] font-black px-2 py-0.5 rounded-full" id="spaced_review_due_badge">
+                    {dueReviewEntries.length} due
+                  </span>
+                )}
+              </h3>
+              <p className="text-xs text-gray-500 font-semibold leading-relaxed">
+                Revisit questions you previously got wrong, spaced out over time so they actually stick.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 pt-4 border-t-2 border-dashed border-[#E5E7EB] flex flex-col gap-3">
+            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider text-[#A0A0A0]">
+              <span className="flex items-center gap-1 text-[#1F2937]">⏱️ ~2 mins</span>
+              <span className="flex items-center gap-1 text-[#0EA5E9]">
+                <Sparkles size={11} className="fill-[#0EA5E9]" /> 25 XP
+              </span>
+            </div>
+
+            {dueReviewEntries.length > 0 ? (
+              <button
+                id="btn_drill_launch_spaced_review"
+                onClick={handleLaunchReview}
+                className="w-full py-3.5 bg-white hover:bg-[#0EA5E9] text-[#1F2937] hover:text-white rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-1.5 transition-all cursor-pointer border-2 border-[#E5E7EB] border-b-4 hover:border-[#0284C7] active:translate-y-[2px] active:border-b-2"
+              >
+                Start Review <Play size={10} className="fill-current" />
+              </button>
+            ) : (
+              <div className="w-full py-3.5 bg-gray-100 text-gray-400 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-1.5 border-2 border-gray-200 cursor-not-allowed">
+                All Caught Up!
+              </div>
+            )}
+          </div>
+        </motion.div>
       </div>
 
       {/* Bonus Oratorical Challenge block */}
@@ -162,17 +228,16 @@ export default function LessonsTab({ user, onStartLesson }: LessonsTabProps) {
 
         <div className="space-y-2 relative">
           <span className="text-[10px] font-black bg-[#F97316] text-white px-2.5 py-0.5 rounded-full uppercase tracking-widest">
-            Daily Live Challenge
+            Featured Case Challenge
           </span>
-          <h3 className="text-xl font-black uppercase tracking-tight">The 1-Minute Gavel Refutation</h3>
+          <h3 className="text-xl font-black uppercase tracking-tight">{DAILY_CHALLENGE_DRILL.title}</h3>
           <p className="text-xs md:text-sm text-gray-300 font-semibold max-w-xl leading-relaxed">
-            "This House believes that carbon taxation is inherently regressive and hurts working families."
-            Formulate your best counterplan or link turn in the modules on our active study path map to build maximum analytical speed.
+            Claim: “Federal transit grants force cities to cut essential services.” Find the missing link, ask the setup question, and build a ballot-ready response.
           </p>
         </div>
         <button
           id="btn_live_challenge"
-          onClick={() => handleLaunchPractice(0)}
+          onClick={() => onStartLesson(DAILY_CHALLENGE_DRILL)}
           className="px-6 py-4 bg-white text-[#1F2937] font-black uppercase tracking-widest rounded-2xl text-xs md:text-sm border-2 border-[#E5E7EB] border-b-4 hover:bg-gray-50 active:translate-y-[2px] active:border-b-2 transition-all cursor-pointer flex-shrink-0 flex items-center gap-1.5"
         >
           Begin Drill <Play size={10} className="fill-current" />

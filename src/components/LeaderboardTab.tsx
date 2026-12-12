@@ -1,24 +1,70 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { UserProfile, LeaderboardEntry } from '../types';
-import { Trophy, Flame, Sparkles, Medal, ShieldAlert, ArrowUp } from 'lucide-react';
+import { auth } from '../lib/firebase';
+import { getLeaderboard } from '../lib/api';
+import { Trophy, Flame, Sparkles, Medal, ShieldAlert, ArrowUp, Crown, Mic, Feather } from 'lucide-react';
 
 interface LeaderboardTabProps {
   user: UserProfile;
 }
 
+const AVATAR_PALETTE = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6'];
+
+// Awarded to the three highest Rhetoric scores — earned through daily vocabulary,
+// so they're a separate honour from the XP-ordered league standings.
+const RHETORIC_TITLES = [
+  { title: 'Grand Orator', color: '#F59E0B', bg: '#FFFBEB', icon: Crown },
+  { title: 'Master Rhetorician', color: '#A855F7', bg: '#F3E8FF', icon: Mic },
+  { title: 'Silver Tongue', color: '#64748B', bg: '#F1F5F9', icon: Feather },
+];
+
+function colorForUid(uid: string): string {
+  let hash = 0;
+  for (let i = 0; i < uid.length; i++) hash = (hash * 31 + uid.charCodeAt(i)) | 0;
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
 export default function LeaderboardTab({ user }: LeaderboardTabProps) {
   const [activeLeague, setActiveLeague] = useState<'bronze' | 'silver' | 'gold' | 'diamond'>('gold');
+  const [goldLeagueCompetitors, setGoldLeagueCompetitors] = useState<LeaderboardEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasLiveData, setHasLiveData] = useState(false);
 
-  // Simulated leaderboard rivals (Gold League as default)
-  const [goldLeagueCompetitors, setGoldLeagueCompetitors] = useState<LeaderboardEntry[]>([
-    { id: 'rival_1', username: 'Cicero_The_Fox', xp: 480, streak: 12, avatarColor: '#EF4444', foxOutfit: 'professor' },
-    { id: 'rival_2', username: 'Sophia_Socrates', xp: 350, streak: 8, avatarColor: '#3B82F6', foxOutfit: 'gold' },
-    { id: 'rival_3', username: 'DebateMaster99', xp: 220, streak: 4, avatarColor: '#10B981', foxOutfit: 'super_debater' },
-    { id: 'rival_4', username: 'WinstonSpeech', xp: 190, streak: 15, avatarColor: '#F59E0B', foxOutfit: 'classic' },
-    { id: 'rival_5', username: 'Hypatia_Orator', xp: 110, streak: 6, avatarColor: '#EC4899', foxOutfit: 'casual' },
-    { id: 'rival_6', username: 'Noam_Linguist', xp: 85, streak: 2, avatarColor: '#8B5CF6', foxOutfit: 'classic' },
-  ]);
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!idToken) {
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        const entries = await getLeaderboard(idToken);
+        if (cancelled) return;
+        setGoldLeagueCompetitors(
+          entries.map((entry) => ({
+            id: entry.uid,
+            username: entry.username,
+            xp: entry.xp,
+            streak: entry.streak,
+            rhetoric: entry.rhetoric ?? 0,
+            avatarColor: colorForUid(entry.uid),
+            foxOutfit: entry.foxOutfit,
+          }))
+        );
+        setHasLiveData(true);
+      } catch (e) {
+        console.error('Failed to load leaderboard:', e);
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, []);
 
   // Merge current user dynamically in the appropriate position based on their XP!
   const mergeUserAndSort = (competitors: LeaderboardEntry[]) => {
@@ -27,18 +73,28 @@ export default function LeaderboardTab({ user }: LeaderboardTabProps) {
       username: user.username || 'You',
       xp: user.stats.xp,
       streak: user.stats.streak,
+      rhetoric: user.stats.rhetoric ?? 0,
       avatarColor: '#A855F7', // User signature purple
       foxOutfit: user.stats.foxOutfit || 'classic',
       isCurrentUser: true,
     };
 
-    // Filter out previous current_user if any and append
-    const cleaned = competitors.filter(c => c.id !== 'current_user');
+    // Drop both a stale synthetic row and the server's mirror of this same user,
+    // so they never appear twice in the standings.
+    const cleaned = competitors.filter(c => c.id !== 'current_user' && c.username !== userEntry.username);
     const merged = [...cleaned, userEntry];
     return merged.sort((a, b) => b.xp - a.xp);
   };
 
   const sortedGoldCompetitors = mergeUserAndSort(goldLeagueCompetitors);
+
+  // Titles are awarded on Rhetoric, independent of the XP ordering of the list.
+  const rhetoricTitleById = new Map<string, typeof RHETORIC_TITLES[number]>();
+  [...sortedGoldCompetitors]
+    .filter(c => (c.rhetoric ?? 0) > 0)
+    .sort((a, b) => (b.rhetoric ?? 0) - (a.rhetoric ?? 0))
+    .slice(0, RHETORIC_TITLES.length)
+    .forEach((competitor, index) => rhetoricTitleById.set(competitor.id, RHETORIC_TITLES[index]));
 
   // Get rank suffix
   const getRankSuffix = (rank: number) => {
@@ -113,12 +169,21 @@ export default function LeaderboardTab({ user }: LeaderboardTabProps) {
               </span>
             </div>
 
+            {!isLoading && !hasLiveData && (
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3" id="leaderboard_no_live_data_note">
+                <ShieldAlert size={14} className="flex-shrink-0" />
+                Sign in with a real account to see the live leaderboard. Showing your stats only.
+              </div>
+            )}
+
             {/* List entries */}
             <div className="space-y-2.5" id="competitor_items">
               {sortedGoldCompetitors.map((competitor, index) => {
                 const rank = index + 1;
                 const isUser = competitor.isCurrentUser;
-                
+                const rhetoricTitle = rhetoricTitleById.get(competitor.id);
+                const TitleIcon = rhetoricTitle?.icon;
+
                 // Styling based on rank
                 const getRankColor = (r: number) => {
                   if (r === 1) return 'bg-amber-100 text-amber-700 border-amber-300 font-black';
@@ -153,9 +218,25 @@ export default function LeaderboardTab({ user }: LeaderboardTabProps) {
 
                       {/* Profile Name & Badge */}
                       <div>
-                        <span className={`font-black text-sm ${isUser ? 'text-[#A855F7]' : 'text-[#1F2937]'}`}>
-                          {competitor.username} {isUser && ' (You)'}
-                        </span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`font-black text-sm ${isUser ? 'text-[#A855F7]' : 'text-[#1F2937]'}`}>
+                            {competitor.username} {isUser && ' (You)'}
+                          </span>
+                          {rhetoricTitle && TitleIcon && (
+                            <span
+                              id={`rhetoric_title_${rank}`}
+                              className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border"
+                              style={{
+                                color: rhetoricTitle.color,
+                                backgroundColor: rhetoricTitle.bg,
+                                borderColor: rhetoricTitle.color,
+                              }}
+                            >
+                              <TitleIcon size={10} />
+                              {rhetoricTitle.title}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
                             Felix Outfit: {competitor.foxOutfit}
@@ -167,6 +248,9 @@ export default function LeaderboardTab({ user }: LeaderboardTabProps) {
                     <div className="flex items-center gap-4 text-xs md:text-sm font-black">
                       <span className="flex items-center gap-0.5 text-[#F97316]">
                         <Flame size={14} className="fill-[#F97316]" /> {competitor.streak}d
+                      </span>
+                      <span className="hidden sm:flex items-center gap-1 bg-orange-50 border border-orange-200 text-[#F97316] px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider">
+                        <Mic size={11} /> {competitor.rhetoric ?? 0}
                       </span>
                       <span className="flex items-center gap-1 bg-[#F3E8FF] border border-[#D8B4FE] text-[#A855F7] px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider">
                         <Sparkles size={11} className="fill-[#A855F7]" /> {competitor.xp} XP
@@ -213,6 +297,10 @@ export default function LeaderboardTab({ user }: LeaderboardTabProps) {
                 <div className="flex gap-3 items-start text-xs leading-relaxed text-gray-500 font-semibold">
                   <span className="text-base">⭐</span>
                   <p>XP is gained from completing lessons, successfully resolving fallacy drills, and keeping your daily streak active.</p>
+                </div>
+                <div className="flex gap-3 items-start text-xs leading-relaxed text-gray-500 font-semibold">
+                  <span className="text-base">🎙️</span>
+                  <p>Rhetoric is earned from the Daily Word. The top three scores hold the titles Grand Orator, Master Rhetorician, and Silver Tongue.</p>
                 </div>
                 <div className="flex gap-3 items-start text-xs leading-relaxed text-gray-500 font-semibold">
                   <span className="text-base">❌</span>

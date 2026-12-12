@@ -1,0 +1,164 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight, BookOpen, Check, ChevronLeft, Clock3, Compass, Flag, Headphones, ListChecks, MessageCircle, MicOff, Settings, ShieldCheck, Sparkles, Target, X } from 'lucide-react';
+import type { UserProfile } from '../../types';
+import { CURRICULUM, getTask, promptFor, tasksFor, TRACKS } from './curriculum';
+import { chooseTask, dueChecks, skillStatus } from './engine';
+import { deleteLearningHistory, learningAction, loadLearning } from './client';
+import { LEVEL_LABELS, SKILL_LABELS, SKILLS, TRACK_IDS, type Attempt, type Budget, type Draft, type LearnerGoal, type LearningSnapshot, type Mode, type TrackId } from './model';
+import './learning.css';
+
+const trackIcons = { foundations: BookOpen, debate: MessageCircle, mun: Flag, articulation: Headphones };
+const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
+const estimatedTime = (mode: Mode, budget: Budget) => mode === 'screening' ? 'About 3 minutes' : mode === 'assessment' || mode === 'monthly' ? '10–15 minutes · can be split' : mode === 'weekly' ? 'About 5 minutes' : `${budget} minutes, including feedback`;
+
+export default function LearningApp({ user, onLogout }: { user: UserProfile; onLogout: () => void }) {
+  const [snapshot, setSnapshot] = useState<LearningSnapshot | null>(null);
+  const [tab, setTab] = useState<'today' | 'plan' | 'practice' | 'progress'>('today');
+  const [settings, setSettings] = useState(false);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [lastAttempt, setLastAttempt] = useState<Attempt | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [discardConfirm, setDiscardConfirm] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; loadLearning().then(value => { if (mounted.current) setSnapshot(value); }).catch(e => { if (mounted.current) setError(e.message); }); return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!settings) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const dialog = document.querySelector<HTMLElement>('[aria-labelledby="settings-title"]');
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setSettings(false); setDeleteConfirm(false); }
+      if (event.key !== 'Tab' || !dialog) return;
+      const controls = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]')];
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => { document.removeEventListener('keydown', handleKey); previousFocus?.focus(); };
+  }, [settings]);
+
+  async function act(action: string, payload: Record<string, unknown> = {}) {
+    setBusy(true); setError('');
+    try {
+      const cursor = snapshot?.state.draft;
+      const prepared = action === 'goal' ? { ...payload, goal: { ...(payload.goal as LearnerGoal), consent: { ...(payload.goal as LearnerGoal).consent, notice: snapshot?.access.providerNotice } } } : payload;
+      const result = await learningAction(action, { ...(cursor ? { sessionId: cursor.id, index: cursor.index, stage: cursor.stage } : {}), ...prepared });
+      if (!mounted.current) return false;
+      setSnapshot(old => old ? { state: result.state, access: result.access, attempts: result.attempt && !old.attempts.some(a => a.id === result.attempt!.id) ? [...old.attempts, result.attempt] : old.attempts } : null);
+      if (result.attempt) setLastAttempt(result.attempt);
+      return true;
+    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : 'Your work could not be saved. Try again.'); return false; }
+    finally { if (mounted.current) setBusy(false); }
+  }
+  async function start(mode: Mode, taskId?: string) {
+    if (await act('start', { mode, taskId })) { setLastAttempt(null); setSessionOpen(true); }
+  }
+  const shell = (body: React.ReactNode) => <div className="learning-app"><header className="learning-top"><a className="learning-wordmark" href="/">rhetorica<span> / the practice room</span></a><div className="learning-account"><span className="learning-pilot">{snapshot?.access.preview ? 'Local preview' : 'Private pilot'}</span><button className="learning-icon" aria-label="Account settings" onClick={() => setSettings(true)}><Settings size={20} /></button></div></header>{body}</div>;
+  if (!snapshot) return shell(<main className="learning-main"><section className="learning-card"><h1>{error ? 'Your account is safe.' : 'Opening your practice room…'}</h1><p role="status">{error || 'Loading your learning profile.'}</p>{error && <><p>The redesign is invitation-only. Your legacy account and activity have not been changed.</p><button className="learning-button secondary" onClick={() => location.reload()}>Try again</button><button className="learning-link" onClick={onLogout}>Sign out</button></>}</section></main>);
+  const { state, access } = snapshot;
+  const goal = state.goal;
+  const nextTask = chooseTask(state);
+  const forecast = state.forecasts.at(-1);
+  const checks = dueChecks(state);
+  const demonstratedCount = SKILLS.filter(s => skillStatus(state, s).demonstrated).length;
+  const resume = () => {
+    const draft = state.draft;
+    setLastAttempt(draft ? snapshot.attempts.find(a => a.id === `${draft.id}-${draft.index}-${draft.stage}`) ?? null : null);
+    setSessionOpen(true);
+  };
+  const closeSession = () => { setSessionOpen(false); setLastAttempt(null); };
+
+  return shell(<>
+    <nav className="learning-tabs" aria-label="Learning"><div>{(['today', 'plan', 'practice', 'progress'] as const).map((id, i) => { const Icon = [Compass, Target, MessageCircle, ListChecks][i]; return <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); closeSession(); }}><Icon size={17} />{id === 'plan' ? 'My Plan' : id[0].toUpperCase() + id.slice(1)}</button>; })}</div></nav>
+    <main className="learning-main">
+      {access.preview && <div className="learning-banner"><ShieldCheck size={17} /><span>Local preview. Responses stay in this browser. No AI scoring, paid access, or mastery is simulated.</span></div>}
+      {error && <div className="learning-error" role="alert">{error}<button className="learning-icon" aria-label="Dismiss error" onClick={() => setError('')}><X size={17} /></button></div>}
+      {goal && state.draft && !sessionOpen && <div className="learning-banner quiet"><span>{discardConfirm ? 'Discard this unfinished session? Submitted attempts stay in Progress. A started free sample remains used.' : 'You have a saved session. Resume it, or discard the unfinished work before changing tracks.'}</span>{discardConfirm ? <><button className="learning-link" disabled={busy} onClick={async () => { if (await act('discard')) { setDiscardConfirm(false); setLastAttempt(null); } }}>Confirm discard</button><button className="learning-link" onClick={() => setDiscardConfirm(false)}>Keep session</button></> : <><button className="learning-link" onClick={resume}>Resume</button><button className="learning-link" onClick={() => setDiscardConfirm(true)}>Discard session</button></>}</div>}
+      {!goal || editingGoal ? <GoalForm initial={goal} busy={busy} providerNotice={access.providerNotice} onCancel={goal ? () => setEditingGoal(false) : undefined} onSave={async value => { if (await act('goal', { goal: value })) setEditingGoal(false); }} /> : sessionOpen && state.draft ? <Session key={`${state.draft.id}:${state.draft.index}:${state.draft.stage}`} draft={state.draft} budget={goal.budget} busy={busy} result={lastAttempt} previous={snapshot.attempts.find(a => a.id === `${state.draft!.id}-${state.draft!.index}-attempt`)} onAction={act} onPause={closeSession} onNext={async () => { if (await act('next', { sessionId: state.draft!.id })) setLastAttempt(null); }} onEnd={async () => { if (await act('end')) closeSession(); }} /> : <>
+      {tab === 'today' && <>
+        <div className="learning-heading"><div><p className="learning-eyebrow">Your voice, in progress</p><h1>A little clearer.<br /><em>A little more convincing.</em></h1><p>Welcome back, {user.username.split(' ')[0]}. Let’s work on one useful thing.</p></div><div className="learning-daily-label"><Clock3 size={20} /><strong>{goal.budget} min</strong><span>your daily commitment</span><button className="learning-link" onClick={() => setEditingGoal(true)}>Change time</button></div></div>
+        <div className="learning-dashboard"><section className="learning-feature"><div className="learning-feature-head"><span className="learning-eyebrow">{!state.screeningComplete ? 'Start with evidence, not assumptions' : state.draft ? 'Pick up where you paused' : 'Your next useful practice'}</span><span className="learning-small-pill">{TRACKS[goal.track].name}</span></div><h2>{!state.screeningComplete ? 'Find your starting point.' : state.draft ? 'Your work is waiting for you.' : nextTask.title}</h2><p>{!state.screeningComplete ? 'Two short tasks will show us where to begin. We’ll also tell you what the tasks don’t measure.' : state.draft ? 'Your saved responses and completed tasks are preserved. Continue without starting again.' : nextTask.objective}</p><div className="learning-argument-map" aria-label="An argument connects a point to a reason and an example"><span>A point</span><i>→</i><span>A reason</span><i>→</i><span>Something that supports it</span></div><div className="learning-feature-footer"><button className="learning-button" disabled={busy} onClick={() => state.draft ? resume() : start(state.screeningComplete ? 'practice' : 'screening')}>{state.draft ? 'Resume session' : state.screeningComplete ? 'Start practice' : 'Take the screening'} <ArrowRight size={17} /></button><span><Clock3 size={15} />{state.screeningComplete ? `${goal.budget} minutes` : 'About 3 minutes'}</span></div></section><aside className="learning-card learning-focus"><p className="learning-eyebrow">The destination</p><Target size={28} /><h2>{goal.goal}</h2><p>{TRACKS[goal.track].outcome}</p><div className="learning-divider" /><span className="learning-muted">Your profile</span><strong>{demonstratedCount} skills demonstrated</strong><p className="learning-note">Unassessed doesn’t mean unable. It means we don’t have enough evidence yet.</p><button className="learning-link" onClick={() => setTab('progress')}>See the evidence <ArrowUpRight size={14} /></button></aside></div>
+        <section className="learning-section"><div className="learning-section-title"><h2>A path built around you</h2><button className="learning-link" onClick={() => setTab('plan')}>Open your plan <ArrowRight size={15} /></button></div><div className="learning-track-grid">{TRACK_IDS.map(id => { const Icon = trackIcons[id]; return <article key={id} className={`learning-card track-${id} ${goal.track === id ? 'selected' : ''}`}><Icon size={22} /><h3>{TRACKS[id].name}</h3><p>{TRACKS[id].description}</p><span className="learning-note">{goal.track === id ? 'Your current track' : 'Available when you change your goal'}</span></article>; })}</div></section>
+        <div className="learning-banner quiet"><MicOff size={18} /><span>Recording and live coaching are not enabled in this pilot. Written tasks assess content and organization; vocal clarity and pacing remain unassessed.</span></div>
+      </>}
+      {tab === 'plan' && <>
+        <PageHeading eyebrow="Direction, not a guarantee" title="Your next chapter." text="A working plan that changes when the evidence changes." />
+        <section className="learning-card learning-plan-summary"><span className="learning-small-pill">Provisional forecast</span><h2>{goal.budget === 2 ? nextTask.objective : TRACKS[goal.track].outcome}</h2><p>Practice {goal.budget} minutes on most days, with weekly checks and a 10–15-minute assessment every four weeks. These longer checks can be split across sittings.</p>{forecast && <p><strong>Estimated pathway target: {formatDate(forecast.targetDate)}</strong><br /><span className="learning-note">Based on draft curriculum workload, not a validated learning-rate model. Your four-week check may show that you need more or less practice.</span></p>}<button className="learning-link" disabled={busy} onClick={() => act('refreshForecast')}>Refresh forecast</button><button className="learning-link" onClick={() => setEditingGoal(true)}>Change goal or time</button>{goal.eventDate && <div className="learning-banner quiet">Your event: {formatDate(`${goal.eventDate}T12:00:00`)}. {forecast && Date.parse(goal.eventDate) < Date.parse(forecast.targetDate) ? 'This is earlier than the provisional pathway target. Focus on the next narrow task; this plan does not establish full event readiness.' : 'Event readiness still requires performance evidence; this date is not a guarantee.'}</div>}</section>
+        <div className="learning-week-grid">{['Build the missing foundation', 'Answer and apply', 'Use it in a new situation', 'Show what stays with you'].map((title, i) => <section className="learning-card" key={title}><p className="learning-eyebrow">Week {i + 1}</p><h3>{title}</h3><p>{[nextTask.objective, 'Retry your weakest demonstrated component, then answer a short opposing view.', 'Apply the same skill to a different prompt without seeing a worked example first.', 'Complete a fresh performance task and review the evidence before setting the next target.'][i]}</p><span className="learning-note">{i === 3 ? 'Longer check: 10–15 min, splittable' : 'Brief weekly check: about 5 min'}</span></section>)}</div>
+        <section className="learning-card"><h2>After the first month</h2><p>Move from isolated skills to combined performances, then toward track-specific simulations. The annual view shows what you could work toward. It doesn’t promise mastery, tournament success, or event readiness.</p><p className="learning-note">{access.tier === 'free' ? 'This is a plan preview. Free access includes one sample session; continued practice and reassessment require a paid-plan entitlement. Purchases are not enabled.' : 'Your plan follows demonstrated prerequisites. New topics open when you show readiness, not when you collect points.'}</p></section>
+        <details className="learning-card"><summary>Forecast history · {state.forecasts.length} estimates</summary>{state.forecasts.map(f => <div className="learning-history-row" key={f.id}><strong>{formatDate(f.createdAt)} → {formatDate(f.targetDate)}</strong><p>{f.reason}</p><span className="learning-note">Original pathway target: {formatDate(f.originalTargetDate)} · {f.budget} min/day</span></div>)}</details>
+      </>}
+      {tab === 'practice' && <>
+        <PageHeading eyebrow="Try. Notice. Try again." title="The practice room." text="Every exercise has a purpose. Every retry is a chance to change one thing." />
+        <div className="learning-checks"><button className="learning-card" disabled={busy || !state.screeningComplete} onClick={() => state.draft ? resume() : start('assessment')}><ListChecks size={22} /><h3>Full assessment</h3><p>Common core + {TRACKS[goal.track].name}. 10–15 minutes, split across sittings.</p><span className="learning-note">{access.tier === 'free' ? 'Paid plan required · purchases disabled' : 'Included · text-only pilot'}</span></button><button className="learning-card" disabled={busy || !state.screeningComplete} onClick={() => state.draft ? resume() : start('weekly')}><Compass size={22} /><h3>Weekly progress check</h3><p>A fresh prompt without a worked example. About 5 minutes.</p><span className="learning-note">{checks.weekly ? 'Due for a check' : 'Available when you want a check'}</span></button><button className="learning-card" disabled={busy || !state.screeningComplete} onClick={() => state.draft ? resume() : start('monthly')}><Target size={22} /><h3>Four-week review</h3><p>Revisit the whole profile and refresh your milestones.</p><span className="learning-note">{checks.monthly ? 'Your review is due' : '10–15 minutes · splittable'}</span></button></div>
+        <div className="learning-practice-list">{tasksFor(goal.track).map(task => { const locked = task.prerequisites.some(s => !skillStatus(state, s).demonstrated); return <article className="learning-card learning-exercise" key={task.id}><div><span className="learning-eyebrow">{SKILL_LABELS[task.skill]} · {task.track === 'foundations' ? 'Shared foundation' : TRACKS[task.track].name}</span><h3>{task.title}</h3><p>{task.objective}</p><span className="learning-note">{locked ? `First demonstrate: ${task.prerequisites.map(s => SKILL_LABELS[s]).join(', ')}` : `${goal.budget} min · preparation and feedback included`} · Draft curriculum; educator review pending</span></div><button className="learning-button secondary" disabled={busy || locked || !state.screeningComplete} onClick={() => state.draft ? resume() : start('practice', task.id)}>Practice <ArrowRight size={16} /></button></article>; })}</div>
+        <section className="learning-card"><h3>Live coaching, without losing your place</h3><p>Higher-tier live coaching is planned but not enabled. No allowance is consumed. Continue with the available written assessment.</p><span className="learning-note">Configured live allowance: {access.liveAllowance}; used: {access.liveUsed}. No purchases are available.</span></section>
+      </>}
+      {tab === 'progress' && <>
+        <PageHeading eyebrow="Evidence, not a leaderboard" title="See what’s changing." text="To show you’ve learned a skill, use it successfully more than once." />
+        <div className="learning-banner quiet"><ShieldCheck size={19} /><span>All pilot AI ratings are provisional. Mastery requires educator-calibrated scoring, successful different prompts on separate days, and at least one uncoached attempt.</span></div>
+        <div className="learning-skill-grid">{SKILLS.map(skill => { const status = skillStatus(state, skill); const rating = status.latest; return <article className="learning-card" key={skill}><div className="learning-section-title"><h3>{SKILL_LABELS[skill]}</h3>{status.demonstrated && <Check size={18} />}</div><span className={`learning-level ${rating?.level ? 'assessed' : ''}`}>{LEVEL_LABELS[rating?.level ?? 0]}</span><div className="learning-level-bars" aria-hidden="true">{[1, 2, 3, 4].map(n => <i key={n} className={(rating?.level ?? 0) >= n ? 'filled' : ''} />)}</div><p>{rating?.evidence || (skill === 'clarity' || skill === 'pacing' ? 'Needs usable speaking evidence. Text cannot establish this skill.' : 'No reliable assessment evidence yet.')}</p>{rating && <><p className="learning-note">{rating.confidence} confidence · {formatDate(rating.at)} · {rating.calibrated ? 'Calibrated' : 'Provisional'}</p><p><strong>Next:</strong> {rating.nextStep}</p></>}</article>; })}</div>
+        <section className="learning-card"><h2>Your attempts, side by side</h2><p className="learning-note">These are your actual responses. A change in wording alone is not proof of improvement.</p>{snapshot.attempts.length ? CURRICULUM.filter(t => snapshot.attempts.some(a => a.taskId === t.id)).map(task => { const history = snapshot.attempts.filter(a => a.taskId === task.id); const first = history[0]; const latest = history.at(-1)!; return <details className="learning-history-row" key={task.id}><summary>{task.title} · {history.length} {history.length === 1 ? 'attempt' : 'attempts'}</summary><div className="learning-before-after"><div><span className="learning-eyebrow">First · {formatDate(first.at)}</span><p>{first.response}</p></div><div><span className="learning-eyebrow">Latest · {formatDate(latest.at)}</span><p>{latest.response}</p></div></div><p>{latest.feedback}</p></details>; }) : <p>Your first response will appear here after the screening.</p>}</section>
+      </>}
+      </>}
+      <footer className="learning-footer"><span>Built around evidence. Practiced at your pace.</span><span>Private pilot · English · Curriculum review pending</span></footer>
+    </main>
+    {settings && <div className="learning-modal-backdrop"><section className="learning-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><button autoFocus className="learning-icon close" aria-label="Close settings" onClick={() => { setSettings(false); setDeleteConfirm(false); }}><X /></button><p className="learning-eyebrow">Your account</p><h2 id="settings-title">Your learning, your control.</h2><p>{user.username} · {access.preview ? 'Local preview' : access.tier + ' access'}</p><p>Legacy account history is preserved separately. It is not used as evidence of speaking ability.</p><p>Recording is disabled. No audio is collected or saved. In the invited pilot, submitted text is sent to the configured AI provider for feedback. Provider retention must be disclosed and approved before pilot access is enabled.</p><label className="learning-checkbox"><input type="checkbox" checked={deleteConfirm} onChange={e => setDeleteConfirm(e.target.checked)} />I want to permanently delete my new learning responses, skill evidence, forecasts, and saved sessions. Keep my legacy account.</label><button className="learning-button danger" disabled={!deleteConfirm || busy} onClick={async () => { setBusy(true); setError(''); try { setSnapshot(await deleteLearningHistory()); setSettings(false); setDeleteConfirm(false); closeSession(); } catch (e) { setError(e instanceof Error ? e.message : 'Deletion failed. Retry.'); } finally { setBusy(false); } }}>Delete learning history</button><button className="learning-button secondary" onClick={onLogout}>Sign out</button></section></div>}
+  </>);
+}
+
+function PageHeading({ eyebrow, title, text }: { eyebrow: string; title: string; text: string }) { return <div className="learning-heading"><div><p className="learning-eyebrow">{eyebrow}</p><h1>{title}</h1><p>{text}</p></div></div>; }
+
+function GoalForm({ initial, busy, providerNotice, onSave, onCancel }: { initial: LearnerGoal | null; busy: boolean; providerNotice: string; onSave: (goal: LearnerGoal) => void; onCancel?: () => void }) {
+  const [track, setTrack] = useState<TrackId>(initial?.track ?? 'foundations');
+  const [goal, setGoal] = useState(initial?.goal ?? '');
+  const [budget, setBudget] = useState<Budget>(initial?.budget ?? 5);
+  const [ageBand, setAgeBand] = useState<LearnerGoal['ageBand']>(initial?.ageBand ?? '18+');
+  const [experience, setExperience] = useState<LearnerGoal['experience']>(initial?.experience ?? 'new');
+  const [eventDate, setEventDate] = useState(initial?.eventDate ?? '');
+  const [consent, setConsent] = useState(false);
+  return <form className="learning-onboarding" onSubmit={e => { e.preventDefault(); onSave({ track, goal, budget, ageBand, experience, eventDate, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, consent: { processing: consent, recording: false, saveRecordings: false, at: new Date().toISOString() } }); }}><p className="learning-eyebrow">Start with what matters to you</p><h1>What would you like<br /><em>to be able to do?</em></h1><p>No assumed level. No compulsory starting line. We’ll use your responses to find a useful next step.</p><fieldset><legend>Choose a direction</legend><div className="learning-track-grid">{TRACK_IDS.map(id => { const Icon = trackIcons[id]; return <button type="button" key={id} aria-pressed={track === id} className={`learning-card track-choice ${track === id ? 'selected' : ''}`} onClick={() => setTrack(id)}><Icon size={22} /><h3>{TRACKS[id].name}</h3><p>{TRACKS[id].description}</p></button>; })}</div><button type="button" className="learning-link" onClick={() => { setTrack('foundations'); setGoal('Build a clear argument and understand how to improve it.'); }}>Help me choose: start with a practical foundation</button></fieldset><label>Your practical goal<input required minLength={5} maxLength={500} value={goal} onChange={e => setGoal(e.target.value)} placeholder={track === 'mun' ? 'Make a useful contribution at my first committee' : 'Explain my ideas clearly in a school discussion'} /></label><fieldset><legend>A daily commitment that fits your life</legend><div className="learning-budget-choices">{([2, 5, 10] as Budget[]).map(n => <button type="button" key={n} aria-pressed={budget === n} className={budget === n ? 'selected' : ''} onClick={() => setBudget(n)}><strong>{n} minutes</strong><span>{n === 2 ? 'One focused correction' : n === 5 ? 'Example, attempt, retry' : 'Practice + a new situation'}</span></button>)}</div><p className="learning-note">Includes preparation and feedback. Weekly checks take about 5 minutes; four-week assessments take 10–15 minutes and can be split. Shorter daily plans have narrower, slower targets.</p></fieldset><div className="learning-form-row"><label>Experience<select value={experience} onChange={e => setExperience(e.target.value as LearnerGoal['experience'])}><option value="new">I’m new to this</option><option value="some">I’ve tried it a little</option><option value="returning">I’m returning to practice</option></select></label><label>Age band<select value={ageBand} onChange={e => setAgeBand(e.target.value as LearnerGoal['ageBand'])}><option value="18+">18 or older</option><option value="16-17">16–17 (not yet open)</option><option value="13-15">13–15 (not yet open)</option></select></label><label>Event date (optional)<input type="date" value={eventDate} onChange={e => setEventDate(e.target.value)} /></label></div>{ageBand !== '18+' && <p role="status" className="learning-error">The pilot currently accepts adults only. Teen access will open after the privacy review.</p>}<p className="learning-banner quiet">{providerNotice}</p><label className="learning-checkbox"><input type="checkbox" checked={consent} required onChange={e => setConsent(e.target.checked)} /><span>I agree to processing my written responses for learning feedback under the notice above. I won’t include private or sensitive information. Recording is disabled; any AI feedback is provisional.</span></label><div className="learning-actions"><button className="learning-button" disabled={busy || !consent || ageBand !== '18+'} type="submit">{busy ? 'Saving…' : initial ? 'Save my goal' : 'Build my starting point'} <ArrowRight size={17} /></button>{onCancel && <button className="learning-link" type="button" onClick={onCancel}>Cancel</button>}</div></form>;
+}
+
+function Session({ draft, budget, busy, result, previous, onAction, onPause, onNext, onEnd }: { draft: Draft; budget: Budget; busy: boolean; result: Attempt | null; previous?: Attempt; onAction: (action: string, payload?: Record<string, unknown>) => Promise<boolean>; onPause: () => void; onNext: () => void; onEnd: () => void }) {
+  const key = `${draft.index}:${draft.stage}`;
+  const [response, setResponse] = useState(draft.answers[key] ?? '');
+  const [elapsed, setElapsed] = useState(draft.elapsedSeconds);
+  const elapsedRef = useRef(draft.elapsedSeconds);
+  const responseRef = useRef(response);
+  responseRef.current = response;
+  const ref = draft.tasks[draft.index];
+  const task = getTask(ref.taskId);
+  const variant = draft.stage === 'transfer' ? (ref.variant + 1) % 3 : ref.variant;
+  const practice = draft.mode === 'practice';
+  const targetSeconds = practice ? budget * 60 : draft.mode === 'screening' ? 180 : draft.mode === 'weekly' ? 300 : 900;
+  const expired = elapsed >= targetSeconds;
+  useEffect(() => {
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') { elapsedRef.current += 1; setElapsed(elapsedRef.current); } }, 1000);
+    return () => clearInterval(id);
+  }, []);
+  // Local safety copy only, removed on explicit save. Server is the source of truth.
+  useEffect(() => {
+    const backupKey = `rhetorica_unsaved_${draft.id}_${key}`;
+    const backup = sessionStorage.getItem(backupKey);
+    if (backup && !response) setResponse(backup);
+    return () => {};
+  }, [draft.id, key]);
+  const updateResponse = (value: string) => { setResponse(value); sessionStorage.setItem(`rhetorica_unsaved_${draft.id}_${key}`, value); };
+  const save = async () => {
+    const saved = await onAction('draft', { sessionId: draft.id, response: responseRef.current, elapsedSeconds: elapsedRef.current });
+    if (saved) sessionStorage.removeItem(`rhetorica_unsaved_${draft.id}_${key}`);
+    return saved;
+  };
+  return <section className="learning-session"><div className="learning-session-bar"><button className="learning-link" disabled={busy} onClick={async () => { if (await save()) onPause(); }}><ChevronLeft size={17} />Save & pause</button><span>{draft.mode === 'screening' ? 'Free screening' : draft.mode === 'practice' ? 'Focused practice' : 'Progress assessment'} · {draft.index + 1}/{draft.tasks.length}</span><span aria-label="Active session time"><Clock3 size={15} />{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span></div><div className="learning-session-progress" role="progressbar" aria-label="Assessment progress" aria-valuemin={0} aria-valuemax={draft.tasks.length} aria-valuenow={draft.index}><span style={{ width: `${draft.index / draft.tasks.length * 100}%` }} /></div><p className="learning-eyebrow">{SKILL_LABELS[task.skill]} · {draft.stage === 'retry' ? 'Change one thing' : draft.stage === 'transfer' ? 'Try a new situation' : 'Your turn'}</p><h1>{task.title}</h1><p className="learning-note">{estimatedTime(draft.mode, budget)} · {task.reviewStatus === 'draft' ? 'Draft curriculum; educator review pending' : 'Reviewed curriculum'}</p>{expired && <div className="learning-banner"><Clock3 size={18} /><span>You’ve reached the session estimate. {practice ? 'You can finish now without losing submitted attempts, or continue if you choose.' : 'Save and pause to continue another day; completed tasks are preserved.'}</span>{practice && <button className="learning-link" disabled={busy} onClick={async () => { if (await save()) onEnd(); }}>Finish for today</button>}</div>}
+    {draft.stage === 'retry' && previous && <aside className="learning-example"><span className="learning-eyebrow">Your previous attempt</span><blockquote>{previous.response}</blockquote><p>{previous.feedback}</p></aside>}
+    {practice && budget >= 5 && draft.stage === 'attempt' && <aside className="learning-example"><span className="learning-eyebrow">See the idea in action</span><p>{task.brief}</p><blockquote>{task.example}</blockquote></aside>}
+    <div className="learning-prompt">{task.track === 'mun' ? <p className="learning-brief">{getTask('mun-position').brief}</p> : <p className="learning-brief">{task.brief}</p>}<p>{promptFor(task, variant)}</p></div>
+    <label className="learning-response-label" htmlFor="learning-response">{draft.stage === 'retry' ? 'Your improved response' : 'Your response'}<textarea id="learning-response" rows={7} maxLength={6000} value={response} disabled={busy || !!result} onChange={e => updateResponse(e.target.value)} placeholder="Make your point in your own words. You don’t need specialist vocabulary." /></label><div className="learning-response-meta"><span><MicOff size={14} />Text-only pilot · no vocal delivery score</span><span>{response.length}/6,000</span></div>
+    {result ? <div className="learning-feedback" role="status"><p className="learning-eyebrow">{result.source === 'preview' ? 'Self-review guide' : 'Provisional feedback'}</p><p>{result.feedback}</p>{result.ratings.map(r => <p key={r.skill}><strong>{SKILL_LABELS[r.skill]}: {LEVEL_LABELS[r.level ?? 0]}</strong><br />{r.nextStep}</p>)}<details><summary>What this task is checking</summary><ul>{task.criteria.map(c => <li key={c}>{c}</li>)}</ul></details><button className="learning-button" disabled={busy} onClick={onNext}>{practice && draft.stage === 'attempt' ? 'Make a targeted retry' : practice && draft.stage === 'retry' && budget === 10 ? 'Try a new situation' : draft.index + 1 === draft.tasks.length ? 'Finish session' : 'Next task'}<ArrowRight size={17} /></button></div> : <div className="learning-actions"><button className="learning-button" disabled={busy || response.trim().length < 15} onClick={async () => { if (await onAction('submit', { sessionId: draft.id, response, elapsedSeconds: elapsedRef.current })) sessionStorage.removeItem(`rhetorica_unsaved_${draft.id}_${key}`); }}>{busy ? 'Saving and checking…' : 'Submit for feedback'}<ArrowRight size={17} /></button><button className="learning-link" disabled={busy} onClick={save}>Save draft</button></div>}
+  </section>;
+}

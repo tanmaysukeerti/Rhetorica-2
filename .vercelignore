@@ -1,0 +1,18 @@
+node_modules
+dist
+server/generated/
+*.log
+# Runtime secrets belong in Vercel's environment settings, not source uploads.
+.env*
+!.env.example
+# Local Unity setup installers are not part of the website.
+UnityHubSetup*.exe
+# Native Unity source is not consumed by the Vite build.
+unity/
+tools/
+UserSettings/
+Temp/
+# Source brand/mascot art sheets — the cropped versions live in public/ and are
+# what the app actually uses; the originals aren't needed in the deployment.
+screen.png
+brandlogo.png

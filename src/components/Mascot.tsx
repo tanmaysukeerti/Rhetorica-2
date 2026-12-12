@@ -1,4 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+
+// The primary mascot art. Save the fox image here and it renders everywhere.
+// If the file is missing, the component falls back to the inline SVG below so
+// nothing ever breaks.
+const MASCOT_IMG = '/felix.png';
 
 interface MascotProps {
   expression?: 'happy' | 'thinking' | 'correct' | 'incorrect' | 'neutral' | 'celebrating' | 'sad';
@@ -15,6 +20,25 @@ export default function Mascot({
   className = '',
   speechBubble,
 }: MascotProps) {
+  const [imgError, setImgError] = useState(false);
+  const numSize = typeof size === 'number' ? size : 140;
+  const px = `${numSize}px`;
+  // A little life per expression, applied to the image.
+  const animClass =
+    expression === 'celebrating' ? 'animate-bounce'
+    : expression === 'sad' || expression === 'incorrect' ? 'opacity-90'
+    : 'hover:scale-105';
+
+  // Equipped-outfit cosmetics overlaid on the mascot image: an accessory that
+  // sits on Felix's head plus a soft themed glow behind him. Keyed to the same
+  // outfit ids used by the Profile wardrobe.
+  const OUTFIT_LOOKS: Record<string, { emoji: string; glow: string; top: number }> = {
+    casual: { emoji: '🎧', glow: '#06B6D4', top: 0.02 },
+    professor: { emoji: '🎓', glow: '#6B7280', top: -0.04 },
+    super_debater: { emoji: '⚡', glow: '#DC2626', top: -0.02 },
+    gold: { emoji: '👑', glow: '#EAB308', top: -0.05 },
+  };
+  const look = OUTFIT_LOOKS[outfit];
   // Color presets from image color palette
   const ORANGE = '#F97316';
   const PURPLE = '#A855F7';
@@ -110,7 +134,44 @@ export default function Mascot({
         </div>
       )}
 
-      {/* Inline vector Fox */}
+      {/* Primary mascot image (falls back to the inline SVG on load error) */}
+      {!imgError && (
+        <div className="relative flex-shrink-0" style={{ width: px, height: px }}>
+          {/* Themed glow for the equipped outfit */}
+          {look && (
+            <div
+              className="absolute rounded-full blur-2xl pointer-events-none"
+              style={{ inset: '12%', backgroundColor: look.glow, opacity: 0.28 }}
+            />
+          )}
+          <img
+            src={MASCOT_IMG}
+            alt="Felix the Fox"
+            style={{ width: px, height: px, objectFit: 'contain' }}
+            onError={() => setImgError(true)}
+            className={`relative transform transition-transform duration-200 ${animClass}`}
+          />
+          {/* Wearable accessory sitting on Felix's head */}
+          {look && (
+            <span
+              className="absolute pointer-events-none select-none"
+              style={{
+                left: '52%',
+                top: `${look.top * 100}%`,
+                transform: 'translateX(-50%)',
+                fontSize: `${numSize * 0.34}px`,
+                lineHeight: 1,
+                filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.25))',
+              }}
+            >
+              {look.emoji}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Inline vector Fox — fallback only */}
+      {imgError && (
       <svg
         width={size}
         height={size}
@@ -276,6 +337,7 @@ export default function Mascot({
           </g>
         )}
       </svg>
+      )}
     </div>
   );
 }

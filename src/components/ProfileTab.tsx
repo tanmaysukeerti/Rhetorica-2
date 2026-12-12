@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { UserProfile, DebateFormat, SkillLevel } from '../types';
 import { DEBATE_FORMATS } from '../data/courses';
+import { hasGraduatedPolicyBeginner } from '../lib/graduation';
 import Mascot from './Mascot';
 import { Award, Flame, Sparkles, BookOpen, Settings, Check, Coins, ShoppingBag, Eye } from 'lucide-react';
 
@@ -41,6 +42,7 @@ export default function ProfileTab({ user, onUpdateStats, onSelectFormatAndLevel
     { id: 'ach_first', name: 'First Gavel', desc: 'Completed your first debate lesson module.', earned: user.stats.completedLessons.length > 0, icon: '🎤' },
     { id: 'ach_streak', name: 'Dedicated Orator', desc: 'Achieved a 3-day daily streak.', earned: user.stats.streak >= 3, icon: '🔥' },
     { id: 'ach_scholar', name: 'Rhetoric Scholar', desc: 'Accumulated over 200 study XP.', earned: user.stats.xp >= 200, icon: '📚' },
+    { id: 'ach_graduate', name: 'Beginner Graduate', desc: 'Defeated Professor Argus and advanced past Beginner.', earned: hasGraduatedPolicyBeginner(user.stats), icon: '🎓' },
     { id: 'ach_legend', name: 'Diamond Master', desc: 'Accumulated over 500 study XP.', earned: user.stats.xp >= 500, icon: '👑' }
   ];
 
@@ -81,10 +83,19 @@ export default function ProfileTab({ user, onUpdateStats, onSelectFormatAndLevel
               <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total XP</div>
             </div>
 
-            <div className="bg-gray-50 border border-gray-100 p-3 rounded-2xl text-center">
+            <div className="bg-gray-50 border border-gray-100 p-3 rounded-2xl text-center relative" id="profile_streak_metric">
               <Flame className="text-[#F97316] mx-auto" size={18} />
               <div className="font-extrabold text-base text-gray-800 mt-1">{user.stats.streak}d</div>
               <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Streak</div>
+              {user.stats.streakFreezes > 0 && (
+                <span
+                  className="absolute -top-1.5 -right-1.5 bg-sky-500 text-white text-[9px] font-black h-5 w-5 rounded-full flex items-center justify-center shadow-sm"
+                  id="streak_freeze_badge"
+                  title={`${user.stats.streakFreezes} streak freeze${user.stats.streakFreezes > 1 ? 's' : ''} available`}
+                >
+                  🧊{user.stats.streakFreezes}
+                </span>
+              )}
             </div>
 
             <div className="bg-gray-50 border border-gray-100 p-3 rounded-2xl text-center">
